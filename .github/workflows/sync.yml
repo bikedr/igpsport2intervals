@@ -2,7 +2,7 @@ name: iGPSPORT to Intervals.icu Sync
 
 on:
   schedule:
-    # Runs every 55 minutes at minutes 2 and 57 of every hour
+    # Runs at minutes 02 and 57 of every hour
     - cron: '2-59/55 * * * *'
   workflow_dispatch: # Allows manual trigger from Actions tab
     inputs:

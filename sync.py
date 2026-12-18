@@ -49,13 +49,13 @@ class StravaClient:
         try:
             resp = requests.post(url, data=payload, timeout=15)
             if not resp.ok:
-                print(f"❌ [Strava] Failed to refresh token (HTTP {resp.status_code}): {resp.text}")
+                print(f"❌ [Strava] Failed to refresh token (HTTP {resp.status_code}).")
                 return None
             data = resp.json()
             self.access_token = data.get("access_token")
             return self.access_token
         except Exception as e:
-            print(f"❌ [Strava] Token refresh exception: {e}")
+            print(f"❌ [Strava] Token refresh exception: {type(e).__name__}")
             return None
 
     def upload_fit(self, filename: str, fit_bytes: bytes, title: str, description: str = "") -> bool:
@@ -64,7 +64,7 @@ class StravaClient:
             if not self.refresh_access_token():
                 return False
 
-        print(f"⬆️ [Strava] Uploading {filename} ('{title}')...")
+        print("⬆️ [Strava] Uploading activity...")
         url = "https://www.strava.com/api/v3/uploads"
         headers = {"Authorization": f"Bearer {self.access_token}"}
         data = {
@@ -80,9 +80,7 @@ class StravaClient:
         try:
             resp = requests.post(url, headers=headers, data=data, files=files, timeout=30)
             if resp.status_code in (200, 201):
-                res_data = resp.json()
-                upload_id = res_data.get("id") or res_data.get("id_str")
-                print(f"✅ [Strava] Successfully uploaded! Upload ID: {upload_id}")
+                print("✅ [Strava] Upload accepted.")
                 return True
             elif resp.status_code == 409 or "duplicate" in resp.text.lower():
                 print(f"ℹ️ [Strava] Activity already exists on Strava (Duplicate ignored).")
@@ -91,10 +89,10 @@ class StravaClient:
                 print(f"⚠️ [Strava] Rate limit exceeded (HTTP 429).")
                 return False
             else:
-                print(f"❌ [Strava] Upload failed (HTTP {resp.status_code}): {resp.text}")
+                print(f"❌ [Strava] Upload failed (HTTP {resp.status_code}).")
                 return False
         except Exception as e:
-            print(f"❌ [Strava] Upload exception: {e}")
+            print(f"❌ [Strava] Upload exception: {type(e).__name__}")
             return False
 
 
@@ -220,15 +218,19 @@ class IGPSPORTClient:
                 if dl_resp.ok:
                     fit_url = dl_resp.json().get("data")
             except Exception as e:
-                print(f"⚠️ [iGPSPORT] Failed to resolve download URL for ride {ride_id}: {e}")
+                print(f"⚠️ [iGPSPORT] Failed to resolve download URL: {type(e).__name__}")
 
         if not fit_url:
-            print(f"❌ [iGPSPORT] No FIT download URL available for ride {ride_id}")
+            print("❌ [iGPSPORT] No FIT download URL available.")
             return None
 
         # 3. Download the actual FIT binary
-        print(f"⬇️ [iGPSPORT] Downloading FIT file for ride {ride_id}...")
-        resp = requests.get(fit_url, timeout=30)
+        print("⬇️ [iGPSPORT] Downloading FIT file...")
+        try:
+            resp = requests.get(fit_url, timeout=30)
+        except requests.RequestException as e:
+            print(f"❌ [iGPSPORT] Download failed: {type(e).__name__}")
+            return None
         if not resp.ok:
             print(f"❌ [iGPSPORT] Download failed: HTTP {resp.status_code}")
             return None
@@ -251,7 +253,7 @@ class IntervalsClient:
 
     def upload_fit(self, filename: str, fit_bytes: bytes, title: str, external_id: str) -> bool:
         """Upload raw FIT bytes to Intervals.icu."""
-        print(f"⬆️ [Intervals.icu] Uploading {filename} ('{title}')...")
+        print("⬆️ [Intervals.icu] Uploading activity...")
         files = {
             "file": (filename, fit_bytes, "application/octet-stream"),
         }
@@ -260,24 +262,26 @@ class IntervalsClient:
             "external_id": external_id,
         }
 
-        resp = requests.post(
-            self.upload_url,
-            params=params,
-            files=files,
-            auth=("API_KEY", self.api_key),
-            timeout=30,
-        )
+        try:
+            resp = requests.post(
+                self.upload_url,
+                params=params,
+                files=files,
+                auth=("API_KEY", self.api_key),
+                timeout=30,
+            )
+        except requests.RequestException as e:
+            print(f"❌ [Intervals.icu] Upload failed: {type(e).__name__}")
+            return False
 
         if resp.status_code in (200, 201):
-            data = resp.json()
-            act_id = data.get("id") or (data.get("activities", [{}])[0].get("id") if data.get("activities") else "OK")
-            print(f"✅ [Intervals.icu] Successfully uploaded! Activity ID: {act_id}")
+            print("✅ [Intervals.icu] Successfully uploaded!")
             return True
         elif resp.status_code == 409 or "duplicate" in resp.text.lower():
             print(f"ℹ️ [Intervals.icu] Activity already exists on Intervals.icu (Duplicate ignored).")
             return True
         else:
-            print(f"❌ [Intervals.icu] Upload failed (HTTP {resp.status_code}): {resp.text}")
+            print(f"❌ [Intervals.icu] Upload failed (HTTP {resp.status_code}).")
             return False
 
     def fetch_existing_external_ids(self) -> set:
@@ -297,7 +301,7 @@ class IntervalsClient:
                         if isinstance(a, dict) and a.get("external_id")
                     }
         except Exception as e:
-            print(f"ℹ️ [Intervals.icu] Note: Could not query existing activities ({e}). Proceeding normally.")
+            print(f"ℹ️ [Intervals.icu] Could not query existing activities ({type(e).__name__}). Proceeding normally.")
         return set()
 
 
@@ -368,7 +372,11 @@ def load_synced_state() -> Tuple[Optional[float], Dict[int, Dict[str, Any]]]:
                         elif isinstance(item, int) or (isinstance(item, str) and item.isdigit()):
                             acts_dict[int(item)] = {"rideId": int(item)}
                 elif isinstance(activities_raw, dict):
-                    acts_dict = {int(k): v for k, v in activities_raw.items() if str(k).isdigit()}
+                    acts_dict = {
+                        int(k): v if isinstance(v, dict) else {"rideId": int(k)}
+                        for k, v in activities_raw.items()
+                        if str(k).isdigit()
+                    }
                 return last_ts, acts_dict
 
             # Format 2 (Legacy list format): [{"rideId": 123, ...}]
@@ -396,7 +404,12 @@ def load_synced_state() -> Tuple[Optional[float], Dict[int, Dict[str, Any]]]:
 def save_synced_state(last_sync_timestamp: float, synced_dict: Dict[int, Dict[str, Any]]):
     """Save last sync time and synced activities back to state file."""
     try:
-        sorted_acts = sorted(synced_dict.values(), key=lambda x: x.get("rideId", 0), reverse=True)
+        sorted_acts = []
+        for ride_id in sorted(synced_dict, reverse=True):
+            entry = {"rideId": ride_id}
+            if synced_dict[ride_id].get("note") == "baseline":
+                entry["note"] = "baseline"
+            sorted_acts.append(entry)
         iso_str = datetime.fromtimestamp(last_sync_timestamp, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         state_data = {
             "last_sync_time": iso_str,
@@ -445,7 +458,7 @@ def main():
     parser.add_argument("--strava-id", default=None, help="Strava Client ID (Optional)")
     parser.add_argument("--strava-secret", default=None, help="Strava Client Secret (Optional)")
     parser.add_argument("--strava-token", default=None, help="Strava Refresh Token (Optional)")
-    parser.add_argument("--all", action="store_true", default=False, help="Sync all past activities (ignore baseline)")
+    parser.add_argument("--all", action="store_true", default=False, help="Include previously skipped activities up to the limit")
     parser.add_argument("--limit", type=int, default=None, help="Max activities to inspect")
     parser.add_argument("--dry-run", action="store_true", default=False, help="Dry run without uploading")
 
@@ -465,21 +478,17 @@ def main():
     sync_all = args.all or bool(os.getenv("SYNC_ALL")) and os.getenv("SYNC_ALL", "").lower() in ("true", "1", "yes")
 
     missing = []
-    if not user:
+    if not user.strip():
         missing.append("IGPSPORT_USER")
-    if not password:
+    if not password.strip():
         missing.append("IGPSPORT_PASS")
-    if not intervals_key:
+    if not intervals_key.strip():
         missing.append("INTERVALS_API_KEY")
 
     if missing:
-        print("=" * 60)
-        print("ℹ️ [Notice] Account credentials are not configured yet.")
-        print(f"ℹ️ Missing secrets: {', '.join(missing)}")
-        print("ℹ️ Please register these secrets in Settings > Secrets and variables > Actions.")
-        print("ℹ️ Exiting gracefully without error.")
-        print("=" * 60)
-        sys.exit(0)
+        print(f"❌ Missing required secrets: {', '.join(missing)}", file=sys.stderr)
+        print("Register these secrets in Settings > Secrets and variables > Actions.", file=sys.stderr)
+        sys.exit(1)
 
     now_utc = datetime.now(timezone.utc)
     now_ts = now_utc.timestamp()
@@ -511,6 +520,9 @@ def main():
 
     # If first run without --all, initialize baseline to current time
     if last_sync_ts is None and not sync_all:
+        if dry_run:
+            print("🔍 [Dry-Run] The first run would skip the currently listed activities.")
+            return
         print("\n" + "=" * 60)
         print(f"🆕 [First Run] Initialized sync baseline time to {now_utc.strftime('%Y-%m-%d %H:%M:%S')} UTC.")
         print(f"ℹ️ Historical activities before this timestamp will not be synced.")
@@ -520,46 +532,36 @@ def main():
 
         for act in activities:
             r_id = act["rideId"]
-            synced_state[r_id] = {
-                "rideId": r_id,
-                "title": act["title"],
-                "startTime": act["startTime"],
-                "distance": act["distance"] / 1000.0 if act["distance"] > 100 else act["distance"],
-                "syncedAt": now_utc.isoformat(),
-                "note": "baseline",
-            }
+            synced_state.setdefault(r_id, {"rideId": r_id, "note": "baseline"})
         save_synced_state(now_ts, synced_state)
         return
 
-    if last_sync_ts is not None:
-        last_sync_str = datetime.fromtimestamp(last_sync_ts, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-        print(f"⏱️ [State] Last registered sync time: {last_sync_str}")
+    state_changed = any(entry.keys() - {"rideId", "note"} for entry in synced_state.values())
 
-    # Pre-check activities already on Intervals.icu to avoid duplicate downloading
+    # Include baseline entries only for historical runs, and skip uploads already on Intervals.icu.
     intervals_existing = intervals_client.fetch_existing_external_ids()
-    if intervals_existing:
-        for act in activities:
-            r_id = act["rideId"]
-            ext_id = f"igpsport_{r_id}"
-            if ext_id in intervals_existing and r_id not in synced_state:
-                synced_state[r_id] = {
-                    "rideId": r_id,
-                    "title": act["title"],
-                    "startTime": act["startTime"],
-                    "distance": act["distance"] / 1000.0 if act["distance"] > 100 else act["distance"],
-                    "syncedAt": now_utc.isoformat(),
-                }
-
-    # Filter activities that are not yet in synced_state
     new_activities = []
     for act in activities:
         r_id = act["rideId"]
-        if r_id in synced_state:
+        entry = synced_state.get(r_id)
+        if entry is not None and (not sync_all or entry.get("note") != "baseline"):
+            continue
+        if f"igpsport_{r_id}" in intervals_existing:
+            synced_state[r_id] = {"rideId": r_id}
+            state_changed = True
             continue
         new_activities.append(act)
 
     if not new_activities:
-        print("✨ All recent activities are already synchronized. Nothing to do.")
+        if state_changed and not dry_run:
+            save_synced_state(now_ts, synced_state)
+        print("✨ No activities to upload in this run.")
+        return
+
+    if dry_run:
+        print(f"🔍 [Dry-Run] Would upload {len(new_activities)} activities to Intervals.icu.")
+        if strava_client:
+            print("🔍 [Dry-Run] Would also upload them to Strava after a 30s delay per activity.")
         return
 
     print(f"🚀 Found {len(new_activities)} new activity/activities to sync.")
@@ -570,33 +572,12 @@ def main():
     synced_count = 0
     failed_count = 0
 
-    latest_synced_ts = last_sync_ts
-
     for act in new_activities:
         ride_id = act["rideId"]
         title = act["title"]
-        start_time = act["startTime"]
-        dist_km = act["distance"] / 1000.0 if act["distance"] > 100 else act["distance"]
         external_id = f"igpsport_{ride_id}"
 
-        print(f"\n--- Processing Ride #{ride_id}: {title} ({start_time}, {dist_km:.1f} km) ---")
-
-        if dry_run:
-            print(f"🔍 [Dry-Run] Would download and upload ride #{ride_id} to Intervals.icu.")
-            if strava_client:
-                print(f"🔍 [Dry-Run] Would also upload ride #{ride_id} to Strava after 30s delay.")
-            synced_state[ride_id] = {
-                "rideId": ride_id,
-                "title": title,
-                "startTime": start_time,
-                "distance": dist_km,
-                "syncedAt": datetime.now(timezone.utc).isoformat(),
-            }
-            synced_count += 1
-            act_ts = parse_activity_timestamp(start_time)
-            if act_ts and act_ts > latest_synced_ts:
-                latest_synced_ts = act_ts
-            continue
+        print("\n--- Processing activity ---")
 
         # Download FIT
         res = igp_client.download_fit_bytes(ride_id)
@@ -609,17 +590,8 @@ def main():
         # 1. Upload to Intervals.icu first
         success = intervals_client.upload_fit(filename, fit_bytes, title, external_id)
         if success:
-            synced_state[ride_id] = {
-                "rideId": ride_id,
-                "title": title,
-                "startTime": start_time,
-                "distance": dist_km,
-                "syncedAt": datetime.now(timezone.utc).isoformat(),
-            }
+            synced_state[ride_id] = {"rideId": ride_id}
             synced_count += 1
-            act_ts = parse_activity_timestamp(start_time)
-            if act_ts and (latest_synced_ts is None or act_ts > latest_synced_ts):
-                latest_synced_ts = act_ts
 
             # 2. Upload to Strava after 30 seconds (if Strava credentials configured)
             if strava_client:
@@ -630,7 +602,8 @@ def main():
             failed_count += 1
 
     # Save state
-    save_synced_state(latest_synced_ts or now_ts, synced_state)
+    if state_changed or synced_count or last_sync_ts is None:
+        save_synced_state(now_ts, synced_state)
 
     print("\n" + "=" * 60)
     print(f"🎉 Synchronization complete: {synced_count} synced, {failed_count} failed.")
